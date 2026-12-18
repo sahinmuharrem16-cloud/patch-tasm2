@@ -178,7 +178,7 @@ jobs:
           body: |
             **The Amazing Spider-Man 2 (1.3.1)** — patched to launch, play and **save** entirely offline, after Gameloft shut down its servers.
 
-            Offline binary patches are re-verified after packaging. GameOptions.json is also set to GPU DeviceProfile=2 (High) and checked in the final IPA.
+            Offline binary patches are re-verified after packaging. If the source IPA contains GameOptions.json, the workflow raises GPU DeviceProfile to High and verifies it; otherwise that optional graphics edit is skipped.
 
             Extra patch flags for this build: `${{ github.event.inputs.patch_flags }}`. Network requests are forced to fail fast and the waiting widget is hidden.
 
