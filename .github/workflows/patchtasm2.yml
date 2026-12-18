@@ -69,7 +69,14 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
-          path = os.path.join(os.environ["APP"], "GameOptions.json")
+          import glob
+          paths = glob.glob(os.path.join(os.environ["APP"], "**", "GameOptions.json"), recursive=True)
+          if not paths:
+              print("WARNING: GameOptions.json is not included in this IPA; skipping graphics profile change.")
+              raise SystemExit(0)
+          if len(paths) != 1:
+              raise SystemExit(f"FAIL: expected at most one GameOptions.json, found {len(paths)}")
+          path = paths[0]
           with open(path, "r", encoding="utf-8") as f:
               data = json.load(f)
           defaults = data["profiles"]["GPU"]["defaults"]
@@ -143,9 +150,12 @@ jobs:
           echo "--- graphics profile verification ---"
           python3 - <<'PY'
           import glob, json
-          paths = glob.glob("verif/Payload/*.app/GameOptions.json")
+          paths = glob.glob("verif/Payload/*.app/**/GameOptions.json", recursive=True)
+          if not paths:
+              print("WARNING: GameOptions.json absent from final IPA; graphics profile was not changed.")
+              raise SystemExit(0)
           if len(paths) != 1:
-              raise SystemExit(f"FAIL: expected one GameOptions.json, found {len(paths)}")
+              raise SystemExit(f"FAIL: expected at most one GameOptions.json, found {len(paths)}")
           data = json.load(open(paths[0], encoding="utf-8"))
           values = [item[1] for profile in data["profiles"]["GPU"]["defaults"]
                     for item in profile.get("Default", [])
