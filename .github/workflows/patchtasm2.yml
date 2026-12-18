@@ -83,7 +83,7 @@ jobs:
               raise SystemExit(f"FAIL: expected one GPU DeviceProfile default, found {len(matches)}")
           with open(path, "w", encoding="utf-8") as f:
               json.dump(data, f, ensure_ascii=False, indent=1)
-              f.write("\\n")
+              f.write("\n")
           print("GPU DeviceProfile set to 2 (High)")
           PY
 
