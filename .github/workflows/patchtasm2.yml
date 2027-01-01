@@ -1,6 +1,10 @@
 name: Patch TASM2 IPA
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/patchtasm2.yml"
   workflow_dispatch:
     inputs:
       ipa_url:
@@ -18,7 +22,7 @@ on:
       release_tag:
         description: "Tag of the Release that will hold the patched IPA"
         required: false
-        default: "v1.1"
+        default: "v1.2"
 
 permissions:
   contents: write
@@ -36,10 +40,10 @@ jobs:
 
       - name: Download the IPA
         run: |
-          echo "Downloading from ${{ github.event.inputs.ipa_url }}"
+          echo "Downloading from ${{ github.event.inputs.ipa_url || 'https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ios_8.0.ipa' }}"
           curl -L --fail --retry 3 --retry-delay 5 \
                -o original.ipa \
-               "${{ github.event.inputs.ipa_url }}"
+               "${{ github.event.inputs.ipa_url || 'https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ios_8.0.ipa' }}"
           ls -la original.ipa
           echo "sha1: $(sha1sum original.ipa | cut -d' ' -f1)"
 
@@ -57,7 +61,7 @@ jobs:
 
       - name: Patch the binary
         run: |
-          python3 patch_tasm2.py ${{ github.event.inputs.patch_flags }} \
+          python3 patch_tasm2.py ${{ github.event.inputs.patch_flags || '--fail-network --kill-spinner' }} \
             "$APP/AmazingSpiderMan2" \
             AmazingSpiderMan2_patched
           # replace while keeping the executable bit
@@ -145,7 +149,7 @@ jobs:
           # could not fail the build in any case: it ended in `|| echo "none :
           # OK"`, so the step exited 0 whatever it printed.
           echo "--- every edit, checked on the binary that ships ---"
-          python3 patch_tasm2.py --verify ${{ github.event.inputs.patch_flags }} "$BIN"
+          python3 patch_tasm2.py --verify ${{ github.event.inputs.patch_flags || '--fail-network --kill-spinner' }} "$BIN"
 
           echo "--- graphics profile verification ---"
           python3 - <<'PY'
@@ -168,8 +172,8 @@ jobs:
       - name: Publish the IPA as a Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag }}
-          name: "TASM2 patched (${{ github.event.inputs.release_tag }})"
+          tag_name: ${{ github.event.inputs.release_tag || 'v1.2' }}
+          name: "TASM2 patched (${{ github.event.inputs.release_tag || 'v1.2' }})"
           # One line per paragraph, deliberately. A release body is rendered
           # as GFM with hard line breaks on, so every wrap in the source
           # becomes a <br> on the page and the text arrives as a ragged block.
@@ -180,7 +184,7 @@ jobs:
 
             Offline binary patches are re-verified after packaging. If the source IPA contains GameOptions.json, the workflow raises GPU DeviceProfile to High and verifies it; otherwise that optional graphics edit is skipped.
 
-            Extra patch flags for this build: `${{ github.event.inputs.patch_flags }}`. Network requests are forced to fail fast and the waiting widget is hidden.
+            Extra patch flags for this build: `${{ github.event.inputs.patch_flags || '--fail-network --kill-spinner' }}`. Network requests are forced to fail fast and the waiting widget is hidden.
 
             Confirmed on device: a continuous playthrough through the prologue, all of chapter 1 and into chapter 2, with the app force-quit several times. Settings, trophies, exploration, skills, position, tutorial state and the story cursor all survive.
 
