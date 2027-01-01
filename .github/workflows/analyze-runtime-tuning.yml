@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "tools/analyze_runtime_tuning.py"
+      - ".github/workflows/analyze-runtime-tuning.yml"
   workflow_dispatch:
 
 permissions:
@@ -32,17 +33,32 @@ jobs:
           APP=(work/Payload/*.app)
           test "${#APP[@]}" -eq 1
           BIN="${APP[0]}/AmazingSpiderMan2"
+          PAK="${APP[0]}/iphone/gamedata.pak"
           test -s "$BIN"
+          test -s "$PAK"
           echo "TASM2_BIN=$BIN" >> "$GITHUB_ENV"
           sha1sum "$BIN"
           stat -c "binary-size=%s" "$BIN"
-          echo "=== camera/resource candidates ==="
-          find "${APP[0]}" -type f | grep -Ei 'camera|gameoptions|texturepolicy|\.xml$|\.pak$|\.dat$|\.xxx$|\.conf$' | head -300 || true
-          echo "=== text assets ==="
-          find "${APP[0]}" -type f \( -iname '*.xml' -o -iname '*.json' -o -iname '*.ini' -o -iname '*.conf' -o -iname '*.txt' \) -print | head -200
-          echo "=== settings tokens found in app files ==="
-          grep -R -a -l -E 'FOVMin|FOVMax|FPSLimit|DpadBtnDragRadiusFactor|CameraSettings|ControlBtn' "${APP[0]}" 2>/dev/null | head -100 || true
-          echo "=== GameOptions.json ==="
+          echo "=== gamedata.pak format ==="
+          stat -c "gamedata.pak-size=%s" "$PAK"
+          xxd -l 96 "$PAK"
+          file "$PAK"
+          echo "=== game config ==="
           cat "${APP[0]}/iphone/GameOptions.json"
-      - name: Analyze candidate runtime strings and call sites
-        run: python tools/analyze_runtime_tuning.py
+      - name: Fetch and run official QuickBMS Gameloft parser
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail -o gameloft.bms https://aluigi.org/papers/bms/gameloft.bms
+          curl -L --fail -o quickbms_linux.zip https://aluigi.org/quickbms_linux.zip
+          unzip -oq quickbms_linux.zip -d quickbms
+          chmod +x quickbms/quickbms*
+          echo "=== BMS script header ==="
+          sed -n '1,180p' gameloft.bms
+          echo "=== Extract gamedata.pak ==="
+          mkdir extracted
+          ./quickbms/quickbms -o gameloft.bms work/Payload/Spider-Man2.app/iphone/gamedata.pak extracted
+          echo "=== Extracted camera/input/config resources ==="
+          find extracted -type f | grep -Ei 'camera|input|control|option|setting|config|\.xml$|\.json$' | head -300 || true
+          echo "=== Camera/FPS/touch XML matches ==="
+          grep -R -a -n -E 'FOVMin|FOVMax|FPSLimit|DpadBtn|ControlBtn|PitchMin|CameraSettings|EnableFovReduction|SyncControl' extracted 2>/dev/null | head -400 || true
