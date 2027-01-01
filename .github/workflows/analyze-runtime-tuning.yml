@@ -39,26 +39,29 @@ jobs:
           echo "TASM2_BIN=$BIN" >> "$GITHUB_ENV"
           sha1sum "$BIN"
           stat -c "binary-size=%s" "$BIN"
-          echo "=== gamedata.pak format ==="
           stat -c "gamedata.pak-size=%s" "$PAK"
-          xxd -l 96 "$PAK"
-          file "$PAK"
-          echo "=== game config ==="
-          cat "${APP[0]}/iphone/GameOptions.json"
-      - name: Fetch and run official QuickBMS Gameloft parser
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -L --fail -o gameloft.bms https://aluigi.org/papers/bms/gameloft.bms
-          curl -L --fail -o quickbms_linux.zip https://aluigi.org/quickbms_linux.zip
-          unzip -oq quickbms_linux.zip -d quickbms
-          chmod +x quickbms/quickbms*
-          echo "=== BMS script header ==="
-          sed -n '1,180p' gameloft.bms
-          echo "=== Extract gamedata.pak ==="
+          echo "=== gamedata.pak file listing ==="
+          unzip -Z1 "$PAK"
+          echo "=== Extracting prefixed ZIP package ==="
           mkdir extracted
-          ./quickbms/quickbms -o gameloft.bms work/Payload/Spider-Man2.app/iphone/gamedata.pak extracted
-          echo "=== Extracted camera/input/config resources ==="
-          find extracted -type f | grep -Ei 'camera|input|control|option|setting|config|\.xml$|\.json$' | head -300 || true
-          echo "=== Camera/FPS/touch XML matches ==="
-          grep -R -a -n -E 'FOVMin|FOVMax|FPSLimit|DpadBtn|ControlBtn|PitchMin|CameraSettings|EnableFovReduction|SyncControl' extracted 2>/dev/null | head -400 || true
+          unzip -oq "$PAK" -d extracted
+          echo "=== Extracted resource files ==="
+          find extracted -type f -printf '%p (%s bytes)\n' | sort
+          echo "=== Camera/FPS/touch setting matches ==="
+          grep -R -a -n -E 'FOVMin|FOVMax|FPSLimit|DpadBtn|ControlBtn|PitchMin|CameraSettings|EnableFovReduction|SyncControl|Touch|Joystick|Sensitivity' extracted 2>/dev/null || true
+          echo "=== Text resource contents ==="
+          while IFS= read -r -d '' f; do
+            echo "--- $f ---"
+            sed -n '1,260p' "$f"
+          done < <(find extracted -type f \( -iname '*.xml' -o -iname '*.json' -o -iname '*.ini' -o -iname '*.conf' -o -iname '*.txt' \) -print0)
+          mkdir -p tuning-inspection
+          cp -R extracted/. tuning-inspection/
+      - name: Analyze candidate runtime strings and call sites
+        run: python tools/analyze_runtime_tuning.py
+      - name: Upload extracted tuning resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasm2-tuning-resources
+          path: tuning-inspection/
+          if-no-files-found: error
+          retention-days: 7
