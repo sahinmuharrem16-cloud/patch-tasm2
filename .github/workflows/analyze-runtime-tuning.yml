@@ -22,7 +22,7 @@ jobs:
           python-version: "3.11"
       - name: Install analysis dependency
         run: python -m pip install --disable-pip-version-check capstone
-      - name: Download and extract original game binary
+      - name: Download and inspect original game archives
         shell: bash
         run: |
           set -euo pipefail
@@ -40,25 +40,43 @@ jobs:
           sha1sum "$BIN"
           stat -c "binary-size=%s" "$BIN"
           stat -c "gamedata.pak-size=%s" "$PAK"
-          echo "=== gamedata.pak file listing ==="
-          unzip -Z1 "$PAK"
-          echo "=== Extracting prefixed ZIP package ==="
-          mkdir extracted
-          unzip -oq "$PAK" -d extracted
-          echo "=== Extracted resource files ==="
-          find extracted -type f -printf '%p (%s bytes)\n' | sort
-          echo "=== Camera/FPS/touch setting matches ==="
-          grep -R -a -n -E 'FOVMin|FOVMax|FPSLimit|DpadBtn|ControlBtn|PitchMin|CameraSettings|EnableFovReduction|SyncControl|Touch|Joystick|Sensitivity' extracted 2>/dev/null || true
-          echo "=== Text resource contents ==="
-          while IFS= read -r -d '' f; do
-            echo "--- $f ---"
-            sed -n '1,260p' "$f"
-          done < <(find extracted -type f \( -iname '*.xml' -o -iname '*.json' -o -iname '*.ini' -o -iname '*.conf' -o -iname '*.txt' \) -print0)
+          echo "=== pak signatures and ZIP directory metadata ==="
+          python - "$PAK" <<'PY'
+          import os, struct, sys, zipfile
+          p = sys.argv[1]
+          d = open(p, "rb").read()
+          print("size", len(d))
+          print("first 128 bytes", d[:128].hex(" "))
+          for sig in (b"PK\\x03\\x04", b"PK\\x01\\x02", b"PK\\x05\\x06", b"GLA", b"GLA2", b"Rar!"):
+              offsets, start = [], 0
+              while True:
+                  i = d.find(sig, start)
+                  if i < 0: break
+                  offsets.append(i)
+                  start = i + 1
+              print(repr(sig), offsets[:80], "count", len(offsets))
+          eocd = d.rfind(b"PK\\x05\\x06")
+          print("EOCD offset", eocd)
+          if eocd >= 0 and eocd + 22 <= len(d):
+              fields = struct.unpack_from("<4s4H2LH", d, eocd)
+              print("EOCD fields", fields)
+              _, disk, cd_disk, disk_entries, total_entries, cd_size, cd_off, comment_len = fields
+              print("central-directory entries/size/offset/comment", total_entries, cd_size, cd_off, comment_len)
+              print("EOCD tail", d[eocd:eocd+22+comment_len].hex(" "))
+          try:
+              with zipfile.ZipFile(p) as z:
+                  print("ZIP PYTHON LIST", z.namelist())
+          except Exception as e:
+              print("ZIP PYTHON ERROR", type(e).__name__, str(e))
+          PY
+          echo "=== pak file ==="
+          file "$PAK"
           mkdir -p tuning-inspection
-          cp -R extracted/. tuning-inspection/
-      - name: Analyze candidate runtime strings and call sites
+          cp "$PAK" tuning-inspection/gamedata.pak
+          cp "${APP[0]}/iphone/GameOptions.json" tuning-inspection/GameOptions.json
+      - name: Analyze executable strings and call sites
         run: python tools/analyze_runtime_tuning.py
-      - name: Upload extracted tuning resources
+      - name: Upload raw tuning resources
         uses: actions/upload-artifact@v4
         with:
           name: tasm2-tuning-resources
