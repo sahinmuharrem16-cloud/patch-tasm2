@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enumerate candidate runtime tuning strings and their ARM64 references."""
+"""Enumerate camera, frame-rate, and touch-control strings and ARM64 references."""
 import os
 import re
 import sys
@@ -16,6 +16,7 @@ address, file_offset, size = binfile.sections["__cstring"]
 blob = binfile.data[file_offset:file_offset + size]
 pattern = re.compile(
     r"camera|field.?of.?view|fov|touch|joystick|sensitivity|"
+    r"dpad|control.?btn|controlhand|synccontrol|"
     r"input|look.?at|rotation|yaw|pitch|swipe|thumb|virtual|"
     r"frame.?rate|fps|vsync|smooth.?frame|max.?fps|"
     r"mobile|viewport|resolution|graphics|quality|texture|"
@@ -34,7 +35,7 @@ for raw in blob.split(b"\0"):
 print(f"EXECUTABLE: {binary}")
 print(f"ARM64 __text: {binfile.text_addr:#x} size={binfile.text_size:#x}")
 print(f"MATCHING C STRINGS: {len(items)}")
-for va, text in items[:180]:
+for va, text in items[:260]:
     print(f"STRING {va:#x}: {text[:240]!r}")
 
 print("\n=== REFERENCED CANDIDATES ===")
@@ -47,10 +48,10 @@ for va, text in items:
     for pc in refs[:4]:
         start, end = binfile.func_range(pc)
         print(f"  REF {pc:#x} FUNCTION {start:#x}..{end:#x}")
-        print(binfile.disasm_text(max(start, pc - 16), 18))
+        print(binfile.disasm_text(max(start, pc - 16), 22))
         rendered += 1
-        if rendered >= 100:
-            print("REFERENCE OUTPUT CAPPED AT 100 CALL SITES")
+        if rendered >= 160:
+            print("REFERENCE OUTPUT CAPPED AT 160 CALL SITES")
             raise SystemExit(0)
 
 print(f"\nREFERENCE CALL SITES PRINTED: {rendered}")
