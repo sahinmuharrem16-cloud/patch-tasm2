@@ -40,10 +40,10 @@ jobs:
 
       - name: Download the IPA
         run: |
-          echo "Downloading from ${{ github.event.inputs.ipa_url || 'https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ios_8.0.ipa' }}"
+          echo "Downloading from ${{ github.event.inputs.ipa_url || 'https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ipa_1.3.1_ios_8.0.ipa' }}"
           curl -L --fail --retry 3 --retry-delay 5 \
                -o original.ipa \
-               "${{ github.event.inputs.ipa_url || 'https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ios_8.0.ipa' }}"
+               "${{ github.event.inputs.ipa_url || 'https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ipa_1.3.1_ios_8.0.ipa' }}"
           ls -la original.ipa
           echo "sha1: $(sha1sum original.ipa | cut -d' ' -f1)"
 
