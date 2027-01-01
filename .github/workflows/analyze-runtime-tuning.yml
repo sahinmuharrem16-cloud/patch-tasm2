@@ -36,7 +36,13 @@ jobs:
           echo "TASM2_BIN=$BIN" >> "$GITHUB_ENV"
           sha1sum "$BIN"
           stat -c "binary-size=%s" "$BIN"
-          echo "=== runtime/config files ==="
-          find "${APP[0]}" -type f \( -iname '*.ini' -o -iname '*.json' -o -iname '*config*' -o -iname '*.plist' \) -printf '%p (%s bytes)\n' | head -200
+          echo "=== camera/resource candidates ==="
+          find "${APP[0]}" -type f | grep -Ei 'camera|gameoptions|texturepolicy|\.xml$|\.pak$|\.dat$|\.xxx$|\.conf$' | head -300 || true
+          echo "=== text assets ==="
+          find "${APP[0]}" -type f \( -iname '*.xml' -o -iname '*.json' -o -iname '*.ini' -o -iname '*.conf' -o -iname '*.txt' \) -print | head -200
+          echo "=== settings tokens found in app files ==="
+          grep -R -a -l -E 'FOVMin|FOVMax|FPSLimit|DpadBtnDragRadiusFactor|CameraSettings|ControlBtn' "${APP[0]}" 2>/dev/null | head -100 || true
+          echo "=== GameOptions.json ==="
+          cat "${APP[0]}/iphone/GameOptions.json"
       - name: Analyze candidate runtime strings and call sites
         run: python tools/analyze_runtime_tuning.py
