@@ -1,0 +1,60 @@
+name: TASM2 v1.3 runtime analysis
+
+on:
+  push:
+    branches: [v1.3-runtime-analysis]
+    paths:
+      - ".github/workflows/runtime-analysis.yml"
+      - "tools/analyze_runtime_tuning.py"
+      - "tools/machoscan.py"
+      - "tools/requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download original iOS IPA
+        run: |
+          curl -L --fail --retry 3 --retry-delay 5 -o original.ipa "https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ipa_1.3.1_ios_8.0.ipa"
+          sha256sum original.ipa
+      - name: Extract app
+        run: |
+          mkdir -p work
+          unzip -q original.ipa -d work
+          APP=$(find work/Payload -maxdepth 1 -name '*.app' -type d | head -1)
+          test -n "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          test -f "$APP/AmazingSpiderMan2"
+      - name: Analyze ARM64 tuning candidates
+        run: |
+          python3 -m pip install -r tools/requirements.txt
+          TASM2_BIN="$APP/AmazingSpiderMan2" python3 tools/analyze_runtime_tuning.py > runtime-tuning-report.txt
+          grep -E "MATCHING C STRINGS|TARGET |FUNCTION |REFERENCE CALL SITES" runtime-tuning-report.txt | head -500 || true
+      - name: Inspect packaged settings and runtime config
+        run: |
+          find "$APP" -type f \( -iname '*GameOptions*' -o -iname '*Config*' -o -iname '*DeviceProfile*' \) -print > config-files.txt
+          find "$APP" -type f \( -iname '*.plist' -o -iname '*.json' -o -iname '*.ini' -o -iname '*.cfg' \) -size -2M -print >> config-files.txt
+          sort -u config-files.txt -o config-files.txt
+          {
+            echo "## IPA settings/config inventory"
+            cat config-files.txt
+            echo
+            echo "## App bundle metadata"
+            /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily' "$APP/Info.plist" 2>/dev/null || true
+          } > config-inventory-report.txt
+      - name: Upload analysis reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasm2-v13-runtime-analysis
+          path: |
+            runtime-tuning-report.txt
+            config-inventory-report.txt
+          if-no-files-found: error
+          retention-days: 14
