@@ -15,12 +15,15 @@ binfile = Bin(binary)
 address, file_offset, size = binfile.sections["__cstring"]
 blob = binfile.data[file_offset:file_offset + size]
 pattern = re.compile(
-    r"camera|field.?of.?view|fov|touch|joystick|sensitivity|"
+    r"camera|field.?of.?view|fov|zoom|touch|joystick|sensitivity|"
     r"dpad|control.?btn|controlhand|synccontrol|"
     r"input|look.?at|rotation|yaw|pitch|swipe|thumb|virtual|"
     r"frame.?rate|fps|vsync|smooth.?frame|max.?fps|"
     r"mobile|viewport|resolution|graphics|quality|texture|"
-    r"shadow|anisotrop|post.?process|bloom|render|detail",
+    r"shadow|anisotrop|post.?process|bloom|render|detail|"
+    r"life|lives|health|energy|stamina|cooldown|damage|"
+    r"shop|purchase|freemium|currency|coin|token|store|iap|"
+    r"mission|timer|reward|unlock|upgrade",
     re.IGNORECASE,
 )
 items = []
