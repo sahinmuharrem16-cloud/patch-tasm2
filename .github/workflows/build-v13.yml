@@ -4,7 +4,7 @@ on:
   push:
     branches: [v1.3-runtime-analysis]
     paths:
-      - ".github/workflows/patchtasm2.yml"
+      - ".github/workflows/build-v13.yml"
   workflow_dispatch:
     inputs:
       ipa_url:
