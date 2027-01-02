@@ -1,0 +1,57 @@
+name: Inspect TASM2 camera and control resources
+
+on:
+  push:
+    branches: [v1.3-runtime-analysis]
+    paths:
+      - ".github/workflows/inspect-config.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and extract original IPA
+        run: |
+          curl -L --fail --retry 3 --retry-delay 5 -o original.ipa "https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ipa_1.3.1_ios_8.0.ipa"
+          mkdir -p work
+          unzip -q original.ipa -d work
+          APP=$(find work/Payload -maxdepth 1 -name '*.app' -type d | head -1)
+          test -n "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: Collect camera, display and touch configuration assets
+        run: |
+          mkdir -p configdump
+          find "$APP" -type f \( -iname '*.xml' -o -iname '*.json' -o -iname '*.ini' -o -iname '*.cfg' -o -iname '*.conf' \) -print0 | while IFS= read -r -d '' f; do
+            rel="${f#"$APP"/}"
+            mkdir -p "configdump/$(dirname "$rel")"
+            cp "$f" "configdump/$rel"
+          done
+          {
+            echo "APP=$APP"
+            echo "=== Relevant files ==="
+            find "$APP" -type f \( -iname '*.xml' -o -iname '*.json' -o -iname '*.ini' -o -iname '*.cfg' -o -iname '*.conf' \) -printf '%s %p\n' | sort -n
+            echo "=== Key names in collected text resources ==="
+            grep -RInaE 'CameraSettings|FOVMin|FOVMax|FPSLimit|DpadBtnPressWidthFactor|DpadBtnPressHeightFactor|DpadBtnDragRadiusFactor|RenderSize|SyncControlHand|FovReduction' configdump || true
+          } > config-resource-report.txt
+          cat config-resource-report.txt
+          find "$APP" -maxdepth 2 -type f -printf '%s %p\n' | sort -n > app-root-inventory.txt
+          cp "$APP/Info.plist" configdump/Info.plist
+          cp "$APP/AmazingSpiderMan2" configdump/AmazingSpiderMan2
+          cp "$APP/gamedata.pak" configdump/gamedata.pak 2>/dev/null || true
+          cp "$APP/iphone/GameOptions.json" configdump/GameOptions.json 2>/dev/null || true
+      - name: Upload config and binary inspection package
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasm2-config-inspection
+          path: |
+            configdump/
+            config-resource-report.txt
+            app-root-inventory.txt
+          if-no-files-found: error
+          retention-days: 14
