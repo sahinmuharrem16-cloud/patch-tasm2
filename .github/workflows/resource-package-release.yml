@@ -1,0 +1,63 @@
+name: TASM2 resource extraction from v1.3 build
+
+on:
+  push:
+    branches: [v1.3-runtime-analysis]
+    paths:
+      - ".github/workflows/resource-package-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.3 patched IPA
+        run: |
+          curl -L --fail --retry 3 --retry-delay 3 -o game.ipa "https://github.com/sahinmuharrem16-cloud/patch-tasm2/releases/download/v1.3/SpiderMan2_patched.ipa"
+          ls -lh game.ipa
+      - name: Extract original game resources
+        run: |
+          mkdir -p work
+          unzip -q game.ipa -d work
+          APP=$(find work/Payload -maxdepth 1 -name '*.app' -type d | head -1)
+          test -n "$APP"
+          mkdir -p resources
+          cd "$APP"
+          for f in iphone/gamedata.pak iphone/automat.pak iphone/GameOptions.json iphone/Sample.conf iphone/Iphone5_Ingame.xxx iphone/Iphone5_Controller.xxx iphone/Iphone5_Igm.xxx iphone/Iphone5_Option.xxx iphone/Iphone5_MainMenu.xxx iphone/Iphone4_Ingame.xxx iphone/Iphone4_Igm.xxx iphone/Iphone4_Option.xxx iphone/Iphone4_MainMenu.xxx iphone/Ipad_Ingame.xxx iphone/Ipad_Igm.xxx iphone/Ipad_Option.xxx iphone/Ipad_MainMenu.xxx; do
+            test ! -f "$f" || cp --parents "$f" "$GITHUB_WORKSPACE/resources"
+          done
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import pathlib, hashlib, json, re, struct
+          root=pathlib.Path("resources")
+          out=[]
+          for p in sorted(root.rglob("*")):
+            if not p.is_file(): continue
+            b=p.read_bytes()
+            ent={"path":str(p),"size":len(b),"sha256":hashlib.sha256(b).hexdigest(),"head_hex":b[:32].hex(),"ascii_strings":[s.decode("ascii","replace") for s in re.findall(rb"[ -~]{5,}",b)[:50]]}
+            if b[:3] in (b"FWS",b"CWS",b"ZWS") and len(b)>=16:
+              n=b[8]>>3; nb=(5+4*n+7)//8; bits=''.join(f'{v:08b}' for v in b[8:8+nb]); q=5; vals=[]
+              for _ in range(4):
+                v=int(bits[q:q+n],2);q+=n
+                if v&(1<<(n-1)):v-=1<<n
+                vals.append(v)
+              ent["swf_stage_twips"]=vals
+              ent["swf_stage_pixels"]=[(vals[1]-vals[0])/20,(vals[3]-vals[2])/20]
+            out.append(ent)
+          pathlib.Path("resource-inventory.json").write_text(json.dumps(out,indent=2))
+          for e in out: print(e["path"],e["size"],e["head_hex"],e.get("swf_stage_pixels"))
+          PY
+      - name: Upload UI and config resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasm2-resource-package-v13
+          path: |
+            resources/
+            resource-inventory.json
+          if-no-files-found: error
+          retention-days: 14
