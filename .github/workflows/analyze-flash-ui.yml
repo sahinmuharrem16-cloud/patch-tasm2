@@ -1,0 +1,61 @@
+name: Analyze TASM2 Flash layout and responsive scaling
+
+on:
+  push:
+    branches: [v1.3-runtime-analysis]
+    paths:
+      - ".github/workflows/analyze-flash-ui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.3 IPA
+        run: |
+          curl -L --fail --retry 3 -o game.ipa "https://github.com/sahinmuharrem16-cloud/patch-tasm2/releases/download/v1.3/SpiderMan2_patched.ipa"
+          unzip -q game.ipa -d work
+          echo "APP=$(find work/Payload -maxdepth 1 -name '*.app' -type d | head -1)" >> "$GITHUB_ENV"
+      - name: Download FFDec command line
+        run: |
+          curl -L --fail --retry 3 -o ffdec.zip "https://github.com/jindrapetrik/jpexs-decompiler/releases/download/version26.7.0/ffdec_cli_26.7.0.zip"
+          mkdir -p ffdec
+          unzip -q ffdec.zip -d ffdec
+          find ffdec -maxdepth 3 -type f | head -20
+          JAR=$(find ffdec -name 'ffdec-cli.jar' -o -name 'ffdec.jar' | head -1)
+          test -n "$JAR"
+          echo "FFDEC_JAR=$JAR" >> "$GITHUB_ENV"
+      - name: Export ActionScript from relevant movies
+        run: |
+          mkdir -p flash-source
+          for name in Iphone5_Ingame Iphone5_MainMenu Iphone5_Igm Iphone5_Option Iphone5_Controller; do
+            file="$APP/iphone/$name.xxx"
+            if [ -f "$file" ]; then
+              mkdir -p "flash-source/$name"
+              java -Xmx3g -jar "$FFDEC_JAR" -export script "flash-source/$name" "$file" > "flash-source/$name.log" 2>&1 || true
+              java -Xmx3g -jar "$FFDEC_JAR" -export text "flash-source/$name" "$file" >> "flash-source/$name.log" 2>&1 || true
+            fi
+          done
+      - name: Summarise responsive scaling and touch code
+        run: |
+          {
+            echo "=== file list ==="
+            find flash-source -type f -printf '%s %p\n' | sort -n
+            echo "=== responsive scaling matches ==="
+            grep -RInE 'ROOT_initAutoRescale|scaleByMinRatio|scaleByX|scaleByY|scaleByXY|ScaleMin|stageWidth|stageHeight|scaleByMinAutoOffset|arrControlsScale|initForAutoScale|Dpad|DPad|touch|drag|pressWidth|pressHeight' flash-source --include='*.as' --include='*.txt' || true
+          } > flash-analysis-report.txt
+          cat flash-analysis-report.txt
+      - name: Upload decompiled Flash source
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasm2-flash-source
+          path: |
+            flash-source/
+            flash-analysis-report.txt
+          if-no-files-found: error
+          retention-days: 14
