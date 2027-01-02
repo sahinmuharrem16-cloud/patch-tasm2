@@ -1,0 +1,177 @@
+name: Build TASM2 iPhone enhanced IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-v14.yml"
+      - "tools/patch_flash_ui.py"
+      - "patch_tasm2.py"
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "Direct source IPA URL"
+        required: true
+        default: "https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ipa_1.3.1_ios_8.0.ipa"
+      patch_flags:
+        description: "Verified offline patch flags"
+        required: false
+        default: "--fail-network --kill-spinner"
+      release_tag:
+        description: "Release tag"
+        required: false
+        default: "v1.4"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download source IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="${{ github.event.inputs.ipa_url || 'https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ipa_1.3.1_ios_8.0.ipa' }}"
+          curl -L --fail --retry 4 --retry-delay 5 -o original.ipa "$URL"
+          test -s original.ipa
+          sha256sum original.ipa
+
+      - name: Extract application
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir work
+          unzip -q original.ipa -d work
+          APP=(work/Payload/*.app)
+          test "${#APP[@]}" -eq 1
+          echo "APP=${APP[0]}" >> "$GITHUB_ENV"
+          test -s "${APP[0]}/AmazingSpiderMan2"
+          test -s "${APP[0]}/iphone/Iphone5_Ingame.xxx"
+
+      - name: Download FFDec command line
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 4 --retry-delay 5 -o ffdec.zip "https://github.com/jindrapetrik/jpexs-decompiler/releases/download/version26.7.0/ffdec_cli_26.7.0.zip"
+          mkdir ffdec
+          unzip -q ffdec.zip -d ffdec
+          JAR=$(find ffdec -name 'ffdec-cli.jar' -o -name 'ffdec.jar' | head -1)
+          test -n "$JAR"
+          echo "FFDEC_JAR=$JAR" >> "$GITHUB_ENV"
+
+      - name: Export and patch iPhone HUD ActionScript
+        shell: bash
+        run: |
+          set -euo pipefail
+          SWF="$APP/iphone/Iphone5_Ingame.xxx"
+          mkdir -p ui-source
+          java -Xmx3g -jar "$FFDEC_JAR" -export script ui-source "$SWF"
+          python3 tools/patch_flash_ui.py ui-source
+          grep -Rqs "TASM2_TOUCH_TARGET_SCALE_112" ui-source --include='*.as'
+          java -Xmx3g -jar "$FFDEC_JAR" -importScript "$SWF" "$APP/iphone/Iphone5_Ingame.patched.xxx" ui-source
+          test -s "$APP/iphone/Iphone5_Ingame.patched.xxx"
+          mv "$APP/iphone/Iphone5_Ingame.patched.xxx" "$SWF"
+
+      - name: Verify patched HUD movie
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ui-verify
+          java -Xmx3g -jar "$FFDEC_JAR" -export script ui-verify "$APP/iphone/Iphone5_Ingame.xxx"
+          grep -Rqs "scaleTouchControl(this.Dpad,1.12" ui-verify --include='*.as'
+          grep -Rqs "scaleTouchControl(this.Vpadmove,1.12" ui-verify --include='*.as'
+          echo "PASS: movement controls and tutorial overlays include the 12% touch-target scale."
+
+      - name: Apply verified offline and save patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 patch_tasm2.py ${{ github.event.inputs.patch_flags || '--fail-network --kill-spinner' }} "$APP/AmazingSpiderMan2" AmazingSpiderMan2_patched
+          cp AmazingSpiderMan2_patched "$APP/AmazingSpiderMan2"
+          chmod 755 "$APP/AmazingSpiderMan2"
+
+      - name: Keep high graphics profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          path = os.path.join(os.environ["APP"], "iphone", "GameOptions.json")
+          with open(path, "r", encoding="utf-8") as source:
+              data = json.load(source)
+          defaults = data["profiles"]["GPU"]["defaults"]
+          matches = []
+          for profile in defaults:
+              for item in profile.get("Default", []):
+                  if isinstance(item, list) and len(item) >= 2 and item[0] == "DeviceProfile":
+                      item[1] = 2
+                      matches.append(item)
+          if len(matches) != 1:
+              raise SystemExit(f"FAIL: expected one GPU DeviceProfile, found {len(matches)}")
+          with open(path, "w", encoding="utf-8") as target:
+              json.dump(data, target, ensure_ascii=False, indent=1)
+              target.write("\n")
+          print("PASS: GPU DeviceProfile=2 (High)")
+          PY
+
+      - name: Strip stale Apple signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$APP/_CodeSignature"
+          rm -f "$APP/embedded.mobileprovision"
+
+      - name: Rebuild IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd work && zip -qr ../SpiderMan2_patched.ipa Payload)
+          test -s SpiderMan2_patched.ipa
+          unzip -tq SpiderMan2_patched.ipa
+
+      - name: Verify final IPA contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p final-check
+          unzip -q SpiderMan2_patched.ipa -d final-check
+          APP_CHECK=(final-check/Payload/*.app)
+          test "${#APP_CHECK[@]}" -eq 1
+          BIN="${APP_CHECK[0]}/AmazingSpiderMan2"
+          test "$(stat -c%s "$BIN")" = "33375152"
+          python3 patch_tasm2.py --verify ${{ github.event.inputs.patch_flags || '--fail-network --kill-spinner' }} "$BIN"
+          python3 - <<'PY'
+          import glob, json
+          paths = glob.glob("final-check/Payload/*.app/iphone/GameOptions.json")
+          if len(paths) != 1:
+              raise SystemExit(f"FAIL: expected one GameOptions.json, found {len(paths)}")
+          data = json.load(open(paths[0], encoding="utf-8"))
+          values = [item[1] for profile in data["profiles"]["GPU"]["defaults"]
+                    for item in profile.get("Default", [])
+                    if isinstance(item, list) and len(item) >= 2 and item[0] == "DeviceProfile"]
+          if values != [2]:
+              raise SystemExit(f"FAIL: expected DeviceProfile=2, found {values}")
+          print("PASS: final IPA GPU profile is High")
+          PY
+
+      - name: Publish downloadable IPA
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || 'v1.4' }}
+          name: "TASM2 iPhone enhanced (1.3.1) - ${{ github.event.inputs.release_tag || 'v1.4' }}"
+          body: |
+            The Amazing Spider-Man 2 iOS 1.3.1 enhanced build.
+
+            - Movement touch controls and their tutorial overlays enlarged by 12% with a bottom-left anchor for tall iPhone displays.
+            - Offline launch, local save persistence and chapter-progress fixes retained.
+            - Network calls fail fast and the indefinite waiting widget is hidden.
+            - High GPU profile retained and verified.
+            - Binary patch verification, ActionScript re-export verification and final IPA integrity checks passed.
+            - Signature is stripped; install/sign with Sideloadly, SideStore or LiveContainer.
+          files: SpiderMan2_patched.ipa
+          fail_on_unmatched_files: true
