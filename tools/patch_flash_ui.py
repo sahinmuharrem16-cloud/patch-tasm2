@@ -38,7 +38,12 @@ CALL_SOURCE = """
          this.scaleTouchControl(this.Dpad,1.12,0,this.rHeight);
          this.scaleTouchControl(this.Vpadmove,1.12,0,this.rHeight);
          this.scaleTouchControl(this.Tutorial.Tutorial_0,1.12,0,this.rHeight);
-         this.scaleTouchControl(this.Tutorial.Tutorial_18,1.12,0,this.rHeight);"""
+         this.scaleTouchControl(this.Tutorial.Tutorial_18,1.12,0,this.rHeight);
+         this.scaleTouchControl(this.Rbt,1.12,this.rWidth,this.rHeight);
+         this.scaleTouchControl(this.Skill,1.12,this.rWidth,this.rHeight);
+         this.scaleTouchControl(this.Tutorial.Tutorial_20,1.12,this.rWidth,this.rHeight);
+         this.scaleTouchControl(this.Tutorial.Tutorial_21,1.12,this.rWidth,this.rHeight);
+         this.scaleTouchControl(this.Tutorial.Tutorial_Skill,1.12,this.rWidth,this.rHeight);"""
 
 def patch_source(source: str) -> str:
     if PATCH_MARKER in source:
