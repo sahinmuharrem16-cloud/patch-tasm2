@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/build-v14.yml"
-      - "tools/patch_flash_ui.py"
       - "patch_tasm2.py"
   workflow_dispatch:
     inputs:
@@ -20,7 +19,7 @@ on:
       release_tag:
         description: "Release tag"
         required: false
-        default: "v1.4.2"
+        default: "v1.4.3"
 
 permissions:
   contents: write
@@ -52,42 +51,6 @@ jobs:
           echo "APP=${APP[0]}" >> "$GITHUB_ENV"
           test -s "${APP[0]}/AmazingSpiderMan2"
           test -s "${APP[0]}/iphone/Iphone5_Ingame.xxx"
-
-      - name: Download FFDec command line
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -L --fail --retry 4 --retry-delay 5 -o ffdec.zip "https://github.com/jindrapetrik/jpexs-decompiler/releases/download/version26.7.0/ffdec_cli_26.7.0.zip"
-          mkdir ffdec
-          unzip -q ffdec.zip -d ffdec
-          JAR=$(find ffdec -name 'ffdec-cli.jar' -o -name 'ffdec.jar' | head -1)
-          test -n "$JAR"
-          echo "FFDEC_JAR=$JAR" >> "$GITHUB_ENV"
-
-      - name: Export and patch iPhone HUD ActionScript
-        shell: bash
-        run: |
-          set -euo pipefail
-          SWF="$APP/iphone/Iphone5_Ingame.xxx"
-          mkdir -p ui-source
-          java -Xmx3g -jar "$FFDEC_JAR" -export script ui-source "$SWF"
-          python3 tools/patch_flash_ui.py ui-source
-          grep -Rqs "TASM2_TOUCH_TARGET_SCALE_112" ui-source --include='*.as'
-          java -Xmx3g -jar "$FFDEC_JAR" -importScript "$SWF" "$APP/iphone/Iphone5_Ingame.patched.xxx" ui-source
-          test -s "$APP/iphone/Iphone5_Ingame.patched.xxx"
-          mv "$APP/iphone/Iphone5_Ingame.patched.xxx" "$SWF"
-
-      - name: Verify patched HUD movie
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ui-verify
-          java -Xmx3g -jar "$FFDEC_JAR" -export script ui-verify "$APP/iphone/Iphone5_Ingame.xxx"
-          grep -Rqs "scaleTouchControl(this.Dpad,1.12" ui-verify --include='*.as'
-          grep -Rqs "scaleTouchControl(this.Vpadmove,1.12" ui-verify --include='*.as'
-          grep -Rqs "scaleTouchControl(this.Rbt,1.12" ui-verify --include='*.as'
-          grep -Rqs "scaleTouchControl(this.Skill,1.12" ui-verify --include='*.as'
-          echo "PASS: movement and action controls and their tutorial overlays include the 12% touch-target scale."
 
       - name: Verify retained offline and save patches
         shell: bash
@@ -163,16 +126,17 @@ jobs:
       - name: Publish downloadable IPA
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || 'v1.4.2' }}
-          name: "TASM2 iPhone enhanced (1.3.1) - ${{ github.event.inputs.release_tag || 'v1.4.2' }}"
+          tag_name: ${{ github.event.inputs.release_tag || 'v1.4.3' }}
+          name: "TASM2 iPhone recovery - ${{ github.event.inputs.release_tag || 'v1.4.3' }}"
           body: |
-            The Amazing Spider-Man 2 iOS 1.3.1 enhanced build.
+            The Amazing Spider-Man 2 iOS 1.3.1 recovery build.
 
-            - Movement touch controls and their tutorial overlays enlarged by 12% with a bottom-left anchor for tall iPhone displays.
-            - Offline launch, local save persistence, chapter-progress and network wait fixes retained.
-            - Network calls fail fast and the indefinite waiting widget is hidden.
+            - Restores the original iPhone HUD movie from the v1.3 baseline; touch controls are not resized or repositioned.
+            - Retains verified offline launch, local save persistence and chapter-progress patches.
+            - Retains the existing offline network and waiting-widget behavior.
             - High GPU profile retained and verified.
-            - Binary patch verification, ActionScript re-export verification and final IPA integrity checks passed.
+            - Binary patch verification and final IPA integrity checks passed.
+            - Full-screen aspect-ratio correction is not yet included.
             - Signature is stripped; install/sign with Sideloadly, SideStore or LiveContainer.
           files: SpiderMan2_patched.ipa
           fail_on_unmatched_files: true
