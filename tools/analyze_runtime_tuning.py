@@ -55,6 +55,31 @@ for va, text in items:
         rendered += 1
         if rendered >= 160:
             print("REFERENCE OUTPUT CAPPED AT 160 CALL SITES")
-            raise SystemExit(0)
+            break
 
 print(f"\nREFERENCE CALL SITES PRINTED: {rendered}")
+
+
+FOCUS_NAMES = {
+    "DpadBtnPressWidthFactor", "DpadBtnPressHeightFactor",
+    "DpadBtnDragRadiusFactor", "FOVMin", "FOVMax",
+    "FPSLimit", "RenderSize", "SyncControlHand",
+    "EnableFovReduction", "FovReductionFactorGround",
+    "FovReductionFactorAir", "CameraSettings.xml",
+    "btnRewardPressed", "UI_purchase_processed",
+    "UI_pop_purchase_succeed", "UI_pop_purchase_failed",
+    "Iap_hp", "IapLocalData.json", "IapProfileMap.json",
+    "ShopItemPriority.json", "life"
+}
+print("\\n=== COMPLETE FOCUSED FUNCTIONS ===")
+for va, label in items:
+    if label not in FOCUS_NAMES:
+        continue
+    refs = binfile.xrefs_to(va)
+    if label == "Iap_hp":
+        refs = refs[:8]
+    for pc in refs:
+        start, end = binfile.func_range(pc)
+        count = (end - start) // 4
+        print(f"\\nFOCUS {label!r} target={va:#x} ref={pc:#x} function={start:#x}..{end:#x}")
+        print(binfile.disasm_text(start, count))
