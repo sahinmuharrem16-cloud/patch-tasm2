@@ -1,0 +1,54 @@
+name: TASM2 resource package extraction
+
+on:
+  push:
+    branches: [v1.3-runtime-analysis]
+    paths:
+      - ".github/workflows/resource-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and extract original IPA
+        run: |
+          curl -L --fail --retry 3 --retry-delay 5 -o original.ipa "https://archive.org/download/the_amazing_spider_man_2_v1_3_1_ipa_1.3.1_ios_8.0/The_Amazing_Spider_Man_2_v1_3_1_ipa_1.3.1_ios_8.0.ipa"
+          mkdir -p work
+          unzip -q original.ipa -d work
+          echo "APP=$(find work/Payload -maxdepth 1 -name '*.app' -type d | head -1)" >> "$GITHUB_ENV"
+      - name: Copy selected config and UI resources
+        run: |
+          mkdir -p resources/iphone
+          cd "$APP"
+          for f in iphone/gamedata.pak iphone/automat.pak iphone/GameOptions.json iphone/Sample.conf iphone/Iphone5_Ingame.xxx iphone/Iphone5_Controller.xxx iphone/Iphone5_Igm.xxx iphone/Iphone5_Option.xxx iphone/Iphone5_MainMenu.xxx iphone/Iphone4_Ingame.xxx iphone/Iphone4_Igm.xxx iphone/Iphone4_Option.xxx iphone/Iphone4_MainMenu.xxx iphone/Ipad_Ingame.xxx iphone/Ipad_Igm.xxx iphone/Ipad_Option.xxx iphone/Ipad_MainMenu.xxx; do
+            test ! -f "$f" || cp --parents "$f" "$GITHUB_WORKSPACE/resources"
+          done
+          cd "$GITHUB_WORKSPACE"
+          python3 - <<'PY'
+          import pathlib, hashlib, json, re
+          root=pathlib.Path("resources")
+          out=[]
+          for p in sorted(root.rglob("*")):
+            if not p.is_file(): continue
+            b=p.read_bytes()
+            out.append({"path":str(p),"size":len(b),"sha256":hashlib.sha256(b).hexdigest(),"head_hex":b[:32].hex(),"ascii_strings":re.findall(rb"[ -~]{5,}",b)[:30]})
+          pathlib.Path("resource-inventory.json").write_text(json.dumps(out,indent=2))
+          for x in out:
+            print(x["path"],x["size"],x["head_hex"])
+            print(" ".join(s.decode("ascii","replace")[:100] for s in x["ascii_strings"][:12]))
+          PY
+      - name: Upload resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasm2-resource-package
+          path: |
+            resources/
+            resource-inventory.json
+          if-no-files-found: error
+          retention-days: 14
